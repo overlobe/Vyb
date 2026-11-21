@@ -180,6 +180,8 @@ Settings → Apps tab. Each app: `name`, `icon` (key from `src/renderer/icons.ts
 
 **Dropping files in from Finder**: OS files dropped on a folder row are copied into it (`importDroppedFiles`). The Files tab in `CommandBar` is spring-loaded: holding an OS file drag over it for `FILES_TAB_SPRING_MS` (400 ms) calls `openFilesForDrop` in `App.tsx`, which selects Files, leaves Changes mode, and sends a `revealTreeRequest` nonce that opens the auto-hide tree overlay sticky. The auto-hide rail opens the same way on a file `dragenter`, since HTML5 drags suppress the mouse events behind hover-peek. Only drags whose `dataTransfer.types` include `Files` count. `handleTreeDragLeave` clears the row highlight when an OS drag leaves the list, because `dragend` never fires for drags that began outside the window.
 
+**Opening HTML pages**: for `.html`/`.htm`/`.xhtml` files, the floating editor controls and the tree context menu offer "Open in Web Tab" (hidden when Settings → Functions → Web is off) and "Open in Browser". The Web tab route dispatches the existing `open-url-in-browser` event with a `file://` URL from `fileUrlForPath()`. The browser route calls `SHELL_OPEN_IN_BROWSER`, which on macOS opens the file with the app registered for `https://` (`app.getApplicationInfoForProtocol`) rather than `shell.openExternal(file://…)`, since that would open whatever owns `.html`, often a code editor. Both open the saved file and show an info toast when the tab has unsaved edits. `WebViewer` reloads, rather than re-assigning `src`, when asked for the URL it is already showing, which avoids a spurious `ERR_ABORTED`.
+
 Language detection by extension (JS/TS/JSON/CSS/HTML/Python/Markdown). Image files render as `<img>` via `local-file://`.
 
 ### Flame Indicators
