@@ -189,7 +189,9 @@ export function WorkspaceDropdown({
         type="button"
         className={`workspace-dropdown-trigger${open ? ' is-open' : ''}${dragActive ? ' is-drop-target' : ''}`}
         onClick={() => (open ? setOpen(false) : openMenu())}
-        title="Switch workspace — drag a profile or folder here to move it"
+        // Name first: in the compact sidebar the badge shows only three
+        // letters, so the tooltip is where the full name lives.
+        title={`${active?.name ?? 'Workspaces'}\nClick to switch workspace, or drop a profile or folder here to move it`}
         onDragEnter={(e) => {
           if (!onMoveToWorkspace || !isAcceptableDrag(e)) return;
           // Auto-open the menu so the user can drop on a specific
