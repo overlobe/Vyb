@@ -175,7 +175,7 @@ App-wide shortcuts that must work whichever pane has focus go through the `APP_C
 
 **Focus follows Cmd+N**: the command-bar actions in `App.tsx` (`navActions`) dispatch a `vyb-focus-pane` window event (`{ target: 'agent' | 'files' | 'kanban' | 'web' | 'shell' }`) after switching. TerminalPane, ShellPane, FileExplorer, WebViewer and KanbanViewer each listen and focus their own content while visible. Cmd+5 focuses the shell when opening it and the agent when closing it.
 
-**Keys inside web pages**: a focused `<webview>` swallows keystrokes before the host renderer sees them, so the webview `before-input-event` handler in `main.ts` handles Cmd+[ / Cmd+] (`navigationHistory.goBack/goForward`) and forwards Cmd+1..9 as `nav:N` app commands. The WebViewer's own `onKeyDown` covers Cmd+[ / Cmd+] while the address bar or tab strip has focus.
+**Keys inside web pages and the Kanban iframe**: a focused `<webview>` or cross-origin iframe swallows keystrokes before the host renderer sees them. The webview `before-input-event` handler in `main.ts` handles Cmd+[ / Cmd+] (`navigationHistory.goBack/goForward`); `forwardNavKey()` sends the command-bar shortcuts (nav modifier + 1..9/0, honouring `navModifierKey`) as `nav:N` app commands, from both the webview handler and a main-window handler that only acts when `focusedFrame` is a subframe. The WebViewer's own `onKeyDown` covers Cmd+[ / Cmd+] while the address bar or tab strip has focus.
 
 ### External Applications
 
