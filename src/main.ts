@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import started from 'electron-squirrel-startup';
 import { setupIpcHandlers, cleanupIpcHandlers } from './main/ipc-handlers';
+import { loadSettings } from './main/config-loader';
 import { resolveShellEnv } from './main/shell-env';
 import { startAutoUpdater } from './main/auto-update';
 import { IPC_CHANNELS, EditMenuAction, EditMenuState, AppCommand } from './shared/types';
@@ -165,6 +166,21 @@ function sendAppCommand(command: AppCommand) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC_CHANNELS.APP_COMMAND, command);
   }
+}
+
+/** The command-bar shortcuts (Cmd+1..9, 0 — or Opt+, per Settings) live in
+ * the host renderer (useKeyNav), which never sees keys typed into a
+ * `<webview>` page or a cross-origin iframe (the Kanban board). This
+ * forwards them from main as `nav:N`; returns true when it did. Matches
+ * the physical key (`code`) because Opt+1 types "¡". */
+function forwardNavKey(input: Electron.Input): boolean {
+  if (input.type !== 'keyDown' || input.shift || input.control) return false;
+  const digit = /^Digit([0-9])$/.exec(input.code);
+  if (!digit) return false;
+  const useAlt = loadSettings().navModifierKey === 'alt';
+  if (useAlt ? !(input.alt && !input.meta) : !(input.meta && !input.alt)) return false;
+  sendAppCommand(`nav:${digit[1] === '0' ? 10 : Number(digit[1])}`);
+  return true;
 }
 
 function sendEditAction(action: EditMenuAction) {
@@ -434,6 +450,16 @@ const createWindow = () => {
   // destroy the React tree. The renderer's own handlers route legit
   // link clicks (`open-file-in-explorer`, `openUrl`) before this
   // would ever fire; this is a last-resort safety net.
+  // Command-bar shortcuts typed while focus is inside an embedded frame
+  // (the Kanban board's iframe) never reach the host document's keydown
+  // listeners; forward them. Keys in the app's own frame are left to
+  // useKeyNav.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const focused = mainWindow?.webContents.focusedFrame;
+    if (!focused || !focused.parent) return;
+    if (forwardNavKey(input)) event.preventDefault();
+  });
+
   const initialUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL ?? '';
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (initialUrl && url.startsWith(initialUrl)) return; // dev-server HMR
@@ -478,6 +504,11 @@ app.on('web-contents-created', (_event, contents) => {
   });
   contents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
+    // Command-bar shortcuts while a web page has focus.
+    if (forwardNavKey(input)) {
+      event.preventDefault();
+      return;
+    }
     const mod = process.platform === 'darwin' ? input.meta : input.control;
     if (!mod || input.alt) return;
     const key = input.key.toLowerCase();
@@ -486,13 +517,6 @@ app.on('web-contents-created', (_event, contents) => {
       const history = contents.navigationHistory;
       if (key === '[' && history.canGoBack()) history.goBack();
       if (key === ']' && history.canGoForward()) history.goForward();
-      event.preventDefault();
-      return;
-    }
-    // Cmd+1..9 while a web page has focus: the host's command-bar shortcuts
-    // never see the key, so forward it.
-    if (!input.shift && /^[1-9]$/.test(key)) {
-      sendAppCommand(`nav:${Number(key)}`);
       event.preventDefault();
       return;
     }
