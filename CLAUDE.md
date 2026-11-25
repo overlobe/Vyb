@@ -162,6 +162,21 @@ The resolution is **focus-aware menu roles** (`buildMenu` in `src/main.ts`):
 
 This replaced an earlier approach where the Edit menu omitted the roles and a global `keydown` handler in `App.tsx` (plus per-editor keymaps) reimplemented Cmd+C/V/X/A/Z manually — all of which is now deleted.
 
+### Keyboard commands (tabs, focus, word wrap)
+
+App-wide shortcuts that must work whichever pane has focus go through the `APP_COMMAND` IPC channel (`AppCommand` in `src/shared/types.ts`). Main sends them from menu items (`sendAppCommand` in `src/main.ts`); the renderer subscribes with `window.api.onAppCommand`, and only the **visible** Files or Web view acts on tab commands (each subscribes only while `!hidden`).
+
+| Keys (macOS) | Menu item | Command | Effect |
+|---|---|---|---|
+| Cmd+W | File → Close Tab | `closeTab` | Closes the active Files or Web tab (unsaved files prompt as before). No-op elsewhere. |
+| Cmd+Shift+W | File → Close Window | — | `role: 'close'` (used to be Cmd+W). |
+| Cmd+Opt+→ / ← | View → Next / Previous Tab | `nextTab` / `prevTab` | Cycles Files or Web tabs. Ctrl+PageDown / PageUp off macOS. |
+| Opt+Z | View → Toggle Word Wrap | `toggleWordWrap` | Bound inside Monaco and CodeMirror only — a menu accelerator would swallow Opt+Z ("Ω") app-wide. The menu item has no accelerator. Markdown/text files wrap by default; the toggle is per open file. |
+
+**Focus follows Cmd+N**: the command-bar actions in `App.tsx` (`navActions`) dispatch a `vyb-focus-pane` window event (`{ target: 'agent' | 'files' | 'kanban' | 'web' | 'shell' }`) after switching. TerminalPane, ShellPane, FileExplorer, WebViewer and KanbanViewer each listen and focus their own content while visible. Cmd+5 focuses the shell when opening it and the agent when closing it.
+
+**Keys inside web pages**: a focused `<webview>` swallows keystrokes before the host renderer sees them, so the webview `before-input-event` handler in `main.ts` handles Cmd+[ / Cmd+] (`navigationHistory.goBack/goForward`) and forwards Cmd+1..9 as `nav:N` app commands. The WebViewer's own `onKeyDown` covers Cmd+[ / Cmd+] while the address bar or tab strip has focus.
+
 ### External Applications
 
 Settings → Apps tab. Each app: `name`, `icon` (key from `src/renderer/icons.ts`), `command` (with `{path}` placeholder). Main process runs via `exec()` with `{path}` replaced.
