@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Profile, AgentConfig } from '../../shared/types';
+import { Profile, AgentConfig, IconPromptPreview } from '../../shared/types';
 
 // Agent icons — must match SettingsDialog.tsx definitions
 const AGENT_ICONS: Record<string, { viewBox: string; paths: string[]; color: string; stroke?: boolean }> = {
@@ -44,7 +44,7 @@ interface ProfileEditorProps {
   /** Fire an icon generation in the background. App owns the lifecycle —
    * we just kick it off and forget. The dialog can be closed before the
    * generation finishes; App updates the saved profile in place. */
-  onStartIconGeneration?: (profileId: string, name: string) => void;
+  onStartIconGeneration?: (profileId: string, name: string, workingDirectory?: string) => void;
   /** Set of profile IDs that App is currently generating icons for —
    * drives the "Generating…" indicator. */
   pendingIconGenerations?: Set<string>;
@@ -85,6 +85,10 @@ export function ProfileEditor({
   const [parallelAgentAutoPush, setParallelAgentAutoPush] = useState(false);
   const [genError, setGenError] = useState('');
   const [iconCacheBust, setIconCacheBust] = useState(0);
+  // "What the AI is told": the assembled prompt for this name + folder,
+  // fetched only while the panel is open.
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptPreview, setPromptPreview] = useState<IconPromptPreview | null>(null);
   /** Locked-in profile id. Resolved lazily — the moment either "AI
    * Generate" or "Save" is clicked, we settle on an id (existing profile's
    * id, or a freshly generated one) and keep using it. This is what lets
@@ -169,6 +173,26 @@ export function ProfileEditor({
     if (file) setIcon(file);
   };
 
+  useEffect(() => {
+    if (!promptOpen) return;
+    const timer = window.setTimeout(() => {
+      window.api.previewIconPrompt(name.trim() || 'Untitled', workingDirectory.trim() || undefined)
+        .then(setPromptPreview)
+        .catch((): void => undefined);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [promptOpen, name, workingDirectory]);
+
+  const openIconBrief = async () => {
+    const dir = workingDirectory.trim();
+    if (!dir) return;
+    const file = promptPreview?.source === 'brief' ? promptPreview.briefPath : await window.api.createIconBrief(dir);
+    if (!file) { setGenError('Couldn\'t create .vyb/icon.md in this folder.'); return; }
+    window.dispatchEvent(new CustomEvent('open-file-in-explorer', { detail: { path: file } }));
+    const next = await window.api.previewIconPrompt(name.trim() || 'Untitled', dir);
+    setPromptPreview(next);
+  };
+
   const handleGenerateIcon = () => {
     if (!name.trim()) return;
     setGenError('');
@@ -177,7 +201,7 @@ export function ProfileEditor({
     // Fire and forget. App owns the lifecycle and updates the saved
     // profile's icon when generation completes, even if the user has
     // already saved and closed this dialog.
-    onStartIconGeneration?.(id, name.trim());
+    onStartIconGeneration?.(id, name.trim(), workingDirectory.trim() || undefined);
   };
 
   // Refresh the in-dialog preview when the App's background generation
@@ -502,6 +526,42 @@ export function ProfileEditor({
               </div>
             )}
             {genError && <div className="field-error">{genError}</div>}
+            <details
+              className="icon-prompt"
+              open={promptOpen}
+              onToggle={(e) => setPromptOpen((e.target as HTMLDetailsElement).open)}
+            >
+              <summary className="field-hint">
+                What the AI is told
+                {promptPreview && promptOpen && (
+                  <span className="icon-prompt-source">
+                    {promptPreview.source === 'brief' && ' · from .vyb/icon.md'}
+                    {promptPreview.source === 'docs' && ` · from ${promptPreview.sourceFile}`}
+                    {promptPreview.source === 'name' && ' · the name only'}
+                  </span>
+                )}
+              </summary>
+              {promptPreview && (
+                <>
+                  <pre className="icon-prompt-text">{promptPreview.prompt}</pre>
+                  {promptPreview.referenceFromBrief && (
+                    <span className="field-hint">Reference image: {promptPreview.referenceFromBrief}</span>
+                  )}
+                  {workingDirectory.trim() && (
+                    <div className="icon-prompt-actions">
+                      <button className="browse-btn" onClick={openIconBrief}>
+                        {promptPreview.source === 'brief' ? 'Open .vyb/icon.md' : 'Write an icon brief'}
+                      </button>
+                      <span className="field-hint">
+                        {promptPreview.source === 'brief'
+                          ? 'Edit it to change what the icon shows, its palette or what to avoid.'
+                          : 'Creates .vyb/icon.md in the repo, started from what the docs say.'}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+            </details>
             {iconHistory.length > 0 && (
               <div className="icon-history">
                 <span className="field-hint">Generated icons — click one to use it</span>

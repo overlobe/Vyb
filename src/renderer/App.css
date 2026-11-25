@@ -1885,6 +1885,38 @@ select option {
   background: var(--c-surface1);
 }
 
+/* "What the AI is told" — the assembled icon prompt for the profile, and
+   where its project description came from (.vyb/icon.md, README, name). */
+.icon-prompt {
+  margin-top: 8px;
+}
+.icon-prompt > summary {
+  cursor: pointer;
+  user-select: none;
+}
+.icon-prompt-source {
+  color: var(--c-subtext0);
+}
+.icon-prompt-text {
+  margin: 6px 0;
+  padding: 8px 10px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--c-subtext1);
+  background: var(--c-mantle);
+  border: 1px solid var(--c-surface0);
+  border-radius: 6px;
+}
+.icon-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Generated-icon history strip — previous generations as clickable
    thumbnails; the selected one gets a blue ring, others show a delete
    badge on hover. */
