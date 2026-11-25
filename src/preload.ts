@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState } from './shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, IconPromptPreview } from './shared/types';
 
 contextBridge.exposeInMainWorld('api', {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -509,8 +509,14 @@ contextBridge.exposeInMainWorld('api', {
   loadReadme: (workingDirectory: string): Promise<string | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.README_LOAD, workingDirectory),
 
-  generateIcon: (profileId: string, projectName: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC_CHANNELS.GENERATE_ICON, profileId, projectName),
+  generateIcon: (profileId: string, projectName: string, workingDirectory?: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GENERATE_ICON, profileId, projectName, workingDirectory),
+
+  previewIconPrompt: (projectName: string, workingDirectory?: string): Promise<IconPromptPreview> =>
+    ipcRenderer.invoke(IPC_CHANNELS.ICON_PROMPT_PREVIEW, projectName, workingDirectory),
+
+  createIconBrief: (workingDirectory: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.ICON_BRIEF_CREATE, workingDirectory),
 
   listIconModels: (provider: 'openai' | 'gemini', apiKey?: string): Promise<{ models: { id: string; label: string }[]; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.ICON_LIST_MODELS, provider, apiKey),

@@ -309,6 +309,19 @@ export interface ExternalApp {
  * they name. Saved settings are migrated on load so existing installs
  * don't keep calling a dead model. Anything not listed here is still
  * caught at generation time by the fallback in `image-models.ts`. */
+/** What ICON_PROMPT_PREVIEW returns. `source`: an explicit `.vyb/icon.md`
+ * brief, the repo's docs (README / package.json), or the profile name only. */
+export interface IconPromptPreview {
+  prompt: string;
+  source: 'brief' | 'docs' | 'name';
+  sourceFile?: string;
+  /** Absolute path of a reference image the brief names; it takes priority
+   * over folder, workspace and global reference images. */
+  referenceFromBrief?: string;
+  /** Where the brief lives (or would live) for this working directory. */
+  briefPath?: string;
+}
+
 export const RETIRED_IMAGE_MODELS: Record<string, string> = {
   'gpt-image-1': 'gpt-image-2.5-sunburst',      // shut down 2026-10-23
   'dall-e-3': 'gpt-image-2.5-sunburst',         // shut down 2026-05-12
@@ -505,6 +518,11 @@ export const IPC_CHANNELS = {
   GENERATE_ICON: 'icon:generate',
   ICON_HISTORY: 'icon:history',
   ICON_LIST_MODELS: 'icon:listModels',
+  /** The prompt an icon generation would send for a profile, and where its
+   * project description came from (see src/main/icon-brief.ts). */
+  ICON_PROMPT_PREVIEW: 'icon:promptPreview',
+  /** Start a `.vyb/icon.md` brief in a working directory, seeded from its docs. */
+  ICON_BRIEF_CREATE: 'icon:briefCreate',
   ICON_DELETE: 'icon:delete',
   LAYOUT_LOAD: 'layout:load',
   LAYOUT_SAVE: 'layout:save',

@@ -1302,7 +1302,12 @@ export function SettingsDialog({
                   rows={3}
                 />
                 <span className="field-hint">
-                  "Make a project icon for [name] that matches: [this text]"
+                  "Make a project icon for [name] that matches: [this text]". Vyb
+                  adds what the project is about from its README (or
+                  package.json), or from a <code>.vyb/icon.md</code> brief in the
+                  repo, which can also set a palette, things to avoid and a
+                  reference image. Each profile shows the full prompt under
+                  "What the AI is told".
                 </span>
               </label>
 

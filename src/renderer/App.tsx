@@ -21,7 +21,7 @@ import { GitChangesPanel } from './components/GitChangesPanel';
 import { useKeyNav } from './components/KeyNav';
 import { HotkeyHints } from './components/HotkeyHints';
 import { useDictation } from './components/Dictation';
-import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic } from '../shared/types';
+import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic, IconPromptPreview } from '../shared/types';
 import { applyTheme } from './theme';
 import './App.css';
 
@@ -267,7 +267,9 @@ declare global {
       onActivateProfileRequest: (
         callback: (payload: { profileId: string; parallelAgentId: string | null }) => void,
       ) => () => void;
-      generateIcon: (profileId: string, projectName: string) => Promise<string | null>;
+      generateIcon: (profileId: string, projectName: string, workingDirectory?: string) => Promise<string | null>;
+      previewIconPrompt: (projectName: string, workingDirectory?: string) => Promise<IconPromptPreview>;
+      createIconBrief: (workingDirectory: string) => Promise<string | null>;
       listIconModels: (
         provider: 'openai' | 'gemini',
         apiKey?: string,
@@ -1569,13 +1571,13 @@ export function App() {
    * close. When the generation resolves, we update the matching profile
    * (if it exists by then) and dispatch a window event so an open
    * ProfileEditor for the same id can refresh its preview. */
-  const handleStartIconGeneration = useCallback((profileId: string, name: string) => {
+  const handleStartIconGeneration = useCallback((profileId: string, name: string, workingDirectory?: string) => {
     setPendingIconGenerations((prev) => {
       const next = new Set(prev);
       next.add(profileId);
       return next;
     });
-    window.api.generateIcon(profileId, name)
+    window.api.generateIcon(profileId, name, workingDirectory)
       .then((iconPath) => {
         if (!iconPath) return;
         setProfiles((prev) => {
