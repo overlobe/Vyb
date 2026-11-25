@@ -6,7 +6,7 @@ import started from 'electron-squirrel-startup';
 import { setupIpcHandlers, cleanupIpcHandlers } from './main/ipc-handlers';
 import { resolveShellEnv } from './main/shell-env';
 import { startAutoUpdater } from './main/auto-update';
-import { IPC_CHANNELS, EditMenuAction, EditMenuState } from './shared/types';
+import { IPC_CHANNELS, EditMenuAction, EditMenuState, AppCommand } from './shared/types';
 
 if (started) {
   app.quit();
@@ -161,6 +161,12 @@ const editMenuState: EditMenuState = { hasFile: false, canSave: false };
 // CodeMirror / Excalidraw get the OS-default clipboard for free.
 let terminalFocused = false;
 
+function sendAppCommand(command: AppCommand) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_CHANNELS.APP_COMMAND, command);
+  }
+}
+
 function sendEditAction(action: EditMenuAction) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC_CHANNELS.EDIT_MENU_ACTION, action);
@@ -211,8 +217,12 @@ function buildMenu() {
               { type: 'separator' as const },
             ]
           : []),
+        // Cmd+W closes the tab in the visible Files or Web view (it used
+        // to close the whole window). Closing the window moves to
+        // Cmd+Shift+W, the macOS convention when tabs own Cmd+W.
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => sendAppCommand('closeTab') },
         isMac
-          ? { label: 'Close Window', accelerator: 'Cmd+W', role: 'close' as const }
+          ? { label: 'Close Window', accelerator: 'Cmd+Shift+W', role: 'close' as const }
           : { role: 'quit' as const },
       ],
     },
@@ -259,6 +269,15 @@ function buildMenu() {
         // Split view (agent left + Files/Kanban/Web right) for the active
         // profile — routed to the renderer, which owns the per-view state.
         { label: 'Toggle Split View', accelerator: 'CmdOrCtrl+\\', click: toggleSplitView },
+        { type: 'separator' as const },
+        // Tabs in the visible Files or Web view. Cmd+Opt+arrows has no
+        // meaning in text fields or terminals, so registering it is safe;
+        // Ctrl+Alt+arrows switches workspaces on Linux, hence PageUp/Down.
+        { label: 'Next Tab', accelerator: isMac ? 'Cmd+Alt+Right' : 'Ctrl+PageDown', click: () => sendAppCommand('nextTab') },
+        { label: 'Previous Tab', accelerator: isMac ? 'Cmd+Alt+Left' : 'Ctrl+PageUp', click: () => sendAppCommand('prevTab') },
+        // Word wrap in the file editor. The editors bind Opt+Z themselves;
+        // a menu accelerator would swallow Opt+Z (typing "Ω") everywhere.
+        { label: 'Toggle Word Wrap (⌥Z in the editor)', click: () => sendAppCommand('toggleWordWrap') },
         { type: 'separator' as const },
         // macOS automatically appends its own "Enter Full Screen" item to
         // any menu titled "View" — adding our own there produced a
@@ -462,6 +481,21 @@ app.on('web-contents-created', (_event, contents) => {
     const mod = process.platform === 'darwin' ? input.meta : input.control;
     if (!mod || input.alt) return;
     const key = input.key.toLowerCase();
+    // Browser back/forward (Cmd+[ / Cmd+]) inside the in-app browser.
+    if (!input.shift && (key === '[' || key === ']')) {
+      const history = contents.navigationHistory;
+      if (key === '[' && history.canGoBack()) history.goBack();
+      if (key === ']' && history.canGoForward()) history.goForward();
+      event.preventDefault();
+      return;
+    }
+    // Cmd+1..9 while a web page has focus: the host's command-bar shortcuts
+    // never see the key, so forward it.
+    if (!input.shift && /^[1-9]$/.test(key)) {
+      sendAppCommand(`nav:${Number(key)}`);
+      event.preventDefault();
+      return;
+    }
     if (key === 'c') contents.copy();
     else if (key === 'v') contents.paste();
     else if (key === 'x') contents.cut();

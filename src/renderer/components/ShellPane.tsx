@@ -144,6 +144,18 @@ export function ShellPane({
     return () => unsub();
   }, [onAllClosed]);
 
+  // Keyboard navigation (Cmd+N to Terminal) asks for focus: the first shell
+  // in this pane, if it's the visible one.
+  useEffect(() => {
+    const onFocusPane = (e: Event) => {
+      if ((e as CustomEvent<{ target: string }>).detail?.target !== 'shell') return;
+      if (hidden || shells.length === 0) return;
+      terminalsRef.current.get(shells[0].id)?.terminal.focus();
+    };
+    window.addEventListener('vyb-focus-pane', onFocusPane);
+    return () => window.removeEventListener('vyb-focus-pane', onFocusPane);
+  }, [hidden, shells]);
+
   // Release WebGL contexts when hidden, reactivate when visible
   useEffect(() => {
     terminalsRef.current.forEach((entry) => {

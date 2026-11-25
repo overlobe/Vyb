@@ -602,6 +602,20 @@ export function TerminalPane({
     });
   }, [activeProfileId, initialized, shellOpen, hidden, profiles]);
 
+  // Keyboard navigation (Cmd+N to the Agent tab) asks for focus explicitly,
+  // even when focusedPane was already 'agent' and the effect below won't
+  // re-run.
+  useEffect(() => {
+    const onFocusPane = (e: Event) => {
+      if ((e as CustomEvent<{ target: string }>).detail?.target !== 'agent') return;
+      if (hidden || !activeProfileId) return;
+      const agentInst = agentTerminalsRef.current.get(activeProfileId);
+      if (agentInst?.opened) agentInst.terminal.focus();
+    };
+    window.addEventListener('vyb-focus-pane', onFocusPane);
+    return () => window.removeEventListener('vyb-focus-pane', onFocusPane);
+  }, [activeProfileId, hidden]);
+
   // Focus the agent terminal when focusedPane switches to 'agent'
   useEffect(() => {
     if (focusedPane.pane === 'agent' && activeProfileId && !hidden) {

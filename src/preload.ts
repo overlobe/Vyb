@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState } from './shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, AppCommand } from './shared/types';
 
 contextBridge.exposeInMainWorld('api', {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -603,6 +603,11 @@ contextBridge.exposeInMainWorld('api', {
   setTitleBarOverlay: (color: string, symbolColor: string): void =>
     ipcRenderer.send(IPC_CHANNELS.TITLEBAR_SET_OVERLAY, { color, symbolColor }),
 
+  onAppCommand: (callback: (command: AppCommand) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, command: AppCommand) => callback(command);
+    ipcRenderer.on(IPC_CHANNELS.APP_COMMAND, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.APP_COMMAND, handler);
+  },
   onEditMenuAction: (callback: (action: EditMenuAction) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, action: EditMenuAction) =>
       callback(action);

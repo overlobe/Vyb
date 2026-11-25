@@ -648,6 +648,9 @@ export const IPC_CHANNELS = {
   ORDNA_HOOK_INFO: 'ordna:hookInfo',
   ORDNA_EXITED: 'ordna:exited',
   EDIT_MENU_ACTION: 'editMenu:action',
+  /** Main → renderer: app-wide keyboard commands from the menu, or keys
+   * forwarded from inside a <webview> (see AppCommand). */
+  APP_COMMAND: 'app:command',
   EDIT_MENU_STATE: 'editMenu:state',
   // Renderer tells main whether the xterm terminal currently has focus, so
   // the native clipboard menu roles can be dropped while it does (xterm owns
@@ -727,6 +730,16 @@ export interface FileEntry {
   path: string;
   isDirectory: boolean;
 }
+
+/** App-wide commands delivered over APP_COMMAND. Tab commands act on
+ * whichever of the Files or Web views is visible; `nav:N` runs command-bar
+ * action N (the Cmd+N shortcut), forwarded from a focused web page. */
+export type AppCommand =
+  | 'closeTab'
+  | 'nextTab'
+  | 'prevTab'
+  | 'toggleWordWrap'
+  | `nav:${number}`;
 
 export type EditMenuAction =
   | 'save'

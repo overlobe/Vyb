@@ -174,6 +174,31 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
     if (t) setAddress(t.committedUrl);
   }, [tabs]);
 
+  // App-wide keyboard commands while this browser is visible: Cmd+W closes
+  // the active tab, Cmd+Opt+←/→ cycles tabs.
+  useEffect(() => {
+    if (hidden) return;
+    return window.api.onAppCommand((command) => {
+      if (command === 'closeTab') { closeTab(activeIdRef.current); return; }
+      if ((command === 'nextTab' || command === 'prevTab') && tabs.length > 1) {
+        const i = tabs.findIndex((t) => t.id === activeIdRef.current);
+        const j = (i + (command === 'nextTab' ? 1 : -1) + tabs.length) % tabs.length;
+        selectTab(tabs[j].id);
+      }
+    });
+  }, [hidden, tabs, closeTab, selectTab]);
+
+  // Cmd+N to Web moves focus into the page itself.
+  useEffect(() => {
+    if (hidden) return;
+    const onFocusPane = (e: Event) => {
+      if ((e as CustomEvent<{ target: string }>).detail?.target !== 'web') return;
+      webviewRefs.current.get(activeIdRef.current)?.focus();
+    };
+    window.addEventListener('vyb-focus-pane', onFocusPane);
+    return () => window.removeEventListener('vyb-focus-pane', onFocusPane);
+  }, [hidden]);
+
   // Wire a tab's <webview> events the moment its element mounts. The
   // element lives until the tab closes, so listeners are attached once
   // and go away with the element — no explicit teardown needed.
@@ -304,6 +329,13 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
     <div
       className="web-viewer"
       style={hidden ? { display: 'none' } : { display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 }}
+      // Cmd+[ / Cmd+] while the browser chrome (address bar, tabs) has
+      // focus. Inside the page itself, main handles them (before-input-event).
+      onKeyDown={(e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+        if (e.key === '[') { e.preventDefault(); activeWebview()?.goBack(); }
+        else if (e.key === ']') { e.preventDefault(); activeWebview()?.goForward(); }
+      }}
     >
       <div className="web-viewer-tabs">
         {tabs.map((tab) => (

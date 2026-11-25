@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import { EditorView, ViewPlugin, type ViewUpdate, keymap } from '@codemirror/view';
-import { EditorState, EditorSelection, type Extension } from '@codemirror/state';
+import { EditorState, EditorSelection, Compartment, type Extension } from '@codemirror/state';
 import { undo, redo } from '@codemirror/commands';
 import { openSearchPanel, findNext } from '@codemirror/search';
 import { javascript } from '@codemirror/lang-javascript';
@@ -102,6 +102,10 @@ interface FileExplorerProps {
    * "collapse unchanged lines" toggle is on. Default 6. */
   diffContextLines?: number;
 }
+
+/** Files that soft-wrap by default (VS Code does the same for markdown);
+ * Opt+Z toggles any file. */
+const WRAP_BY_DEFAULT = /\.(md|mdx|markdown|txt|text|rst|adoc)$/i;
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp']);
 const MD_EXT = /\.mdx?$/i;
@@ -1454,6 +1458,30 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   const onAdjustEditorFontSizeRef = useRef(onAdjustEditorFontSize);
   onAdjustEditorFontSizeRef.current = onAdjustEditorFontSize;
 
+  // Word wrap, per open file: prose wraps by default, Opt+Z (or View →
+  // Toggle Word Wrap) flips the current file. CodeMirror gets it through a
+  // compartment so it can change without rebuilding the editor; Monaco
+  // through its wordWrap prop.
+  const wrapOverridesRef = useRef<Map<string, boolean>>(new Map());
+  const [, setWrapVersion] = useState(0);
+  const wrapCompartmentRef = useRef(new Compartment());
+  const isWrapped = useCallback((p: string | null) =>
+    p ? (wrapOverridesRef.current.get(p) ?? WRAP_BY_DEFAULT.test(p)) : false, []);
+  const toggleWordWrap = useCallback(() => {
+    const p = activePathRef.current;
+    if (!p) return;
+    const next = !isWrapped(p);
+    wrapOverridesRef.current.set(p, next);
+    setWrapVersion((v) => v + 1);
+    if (monacoPathRef.current !== p && viewRef.current) {
+      viewRef.current.dispatch({
+        effects: wrapCompartmentRef.current.reconfigure(next ? EditorView.lineWrapping : []),
+      });
+    }
+  }, [isWrapped]);
+  const toggleWordWrapRef = useRef(toggleWordWrap);
+  toggleWordWrapRef.current = toggleWordWrap;
+
   // T-045: run Prettier against the active editor buffer.
   // Cursor is approximately preserved via line/column snap — Prettier
   // can rewrite arbitrarily, so we don't try for byte-perfect
@@ -1816,8 +1844,12 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         // so it's safe to include for every buffer.
         ...(stickyScrollEnabledRef.current ? [stickyScroll()] : []),
         ...(Array.isArray(lang) ? lang : [lang]),
+        wrapCompartmentRef.current.of(isWrapped(thisPath) ? EditorView.lineWrapping : []),
         keymap.of([
           { key: 'Mod-s', run: () => { handleSave(); return true; } },
+          // Opt+Z: word wrap (VS Code's binding), scoped to the editor so
+          // Opt+Z still types "Ω" elsewhere.
+          { key: 'Alt-z', run: () => { toggleWordWrapRef.current(); return true; } },
           { key: 'Mod-Shift-s', run: () => { handleSaveAs(); return true; } },
           { key: 'Shift-Alt-f', run: () => { handleFormat(); return true; } },
           // T-047 font-size shortcuts. `Mod-+` is the same physical
@@ -1996,7 +2028,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         // best-effort — corrupt doc state shouldn't break the open.
       }
     }
-  }, [handleSave, handleSaveAs, handleFormat]);
+  }, [handleSave, handleSaveAs, handleFormat, isWrapped]);
 
   // ── Tab management ───────────────────────────────────────────
 
@@ -2701,9 +2733,46 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     return unsub;
   }, [hidden, handleSave, handleSaveAs, openFindReplace, handleFormat, revealActiveInTree, toggleBlame]);
 
+  // App-wide keyboard commands, for the visible explorer only: Cmd+W closes
+  // the active tab (it used to close the window), Cmd+Opt+←/→ cycles tabs,
+  // View → Toggle Word Wrap.
+  useEffect(() => {
+    if (hidden) return;
+    return window.api.onAppCommand((command) => {
+      const active = activePathRef.current;
+      if (command === 'toggleWordWrap') { toggleWordWrap(); return; }
+      if (command === 'closeTab') { if (active) closeTab(active); return; }
+      if ((command === 'nextTab' || command === 'prevTab') && active && tabs.length > 1) {
+        const i = tabs.findIndex((t) => t.path === active);
+        const j = (i + (command === 'nextTab' ? 1 : -1) + tabs.length) % tabs.length;
+        switchTab(tabs[j].path);
+      }
+    });
+  }, [hidden, tabs, closeTab, switchTab, toggleWordWrap]);
+
+  // Cmd+N to Files moves focus here: the editor, else the markdown preview
+  // (so arrow keys scroll it), else the explorer itself, so keystrokes stop
+  // going to whichever terminal had focus.
+  const explorerRootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hidden) return;
+    const onFocusPane = (e: Event) => {
+      if ((e as CustomEvent<{ target: string }>).detail?.target !== 'files') return;
+      if (monacoRef.current) { monacoRef.current.focus(); return; }
+      const preview = explorerRootRef.current?.querySelector<HTMLElement>('.file-md-content');
+      if (preview) { preview.focus(); return; }
+      if (viewRef.current) { viewRef.current.focus(); return; }
+      explorerRootRef.current?.focus();
+    };
+    window.addEventListener('vyb-focus-pane', onFocusPane);
+    return () => window.removeEventListener('vyb-focus-pane', onFocusPane);
+  }, [hidden]);
+
   return (
     <div
       className="file-explorer"
+      ref={explorerRootRef}
+      tabIndex={-1}
       style={hidden ? { display: 'none' } : undefined}
     >
       <div className="file-editor-pane">
@@ -2921,6 +2990,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         {activeMdShowing && activeTabPath && (
           <div
             className="file-md-content readme-content"
+            tabIndex={-1}
             // Intercept link clicks. Without this, clicking any
             // relative link inside the rendered markdown bubbles up
             // to Electron's default action, which is to navigate the
@@ -3030,6 +3100,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               savedContent={savedContentRef.current.get(monacoPath) ?? docCacheRef.current.get(monacoPath) ?? ''}
               language={monacoLanguageForFile(fileName(monacoPath))}
               fontSize={editorFontSize}
+              wordWrap={isWrapped(monacoPath)}
+              onToggleWordWrap={toggleWordWrap}
               enableConflictLens
               blame={blameEnabled.has(monacoPath) ? blameDataByPath.get(monacoPath) : undefined}
               onBlameSelect={(sha) => {

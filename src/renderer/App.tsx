@@ -21,7 +21,7 @@ import { GitChangesPanel } from './components/GitChangesPanel';
 import { useKeyNav } from './components/KeyNav';
 import { HotkeyHints } from './components/HotkeyHints';
 import { useDictation } from './components/Dictation';
-import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic } from '../shared/types';
+import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, AppCommand, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic } from '../shared/types';
 import { applyTheme } from './theme';
 import './App.css';
 
@@ -300,6 +300,7 @@ declare global {
       onParallelAgentChange: (callback: (agent: ParallelAgent) => void) => () => void;
       onParallelAgentExited: (callback: (agent: ParallelAgent) => void) => () => void;
       setEditMenuState: (state: EditMenuState) => void;
+      onAppCommand: (callback: (command: AppCommand) => void) => () => void;
       onEditMenuAction: (callback: (action: EditMenuAction) => void) => () => void;
       popupMenu: (label: string, x: number, y: number) => void;
       setTitleBarOverlay: (color: string, symbolColor: string) => void;
@@ -2356,14 +2357,42 @@ export function App() {
     // numbered — they live in the Apps dropdown (mouse-only) to save space.
     const kanbanOn = settings.functionKanbanEnabled !== false;
     const webOn = settings.functionWebEnabled !== false;
-    const actions: Array<() => void> = [goAgent, goFiles];
+    // Keyboard navigation also moves focus into the pane it opens, so
+    // Cmd+1 then typing goes to the agent, Cmd+N to the web page, etc.
+    // The pane components listen for `vyb-focus-pane` and focus their own
+    // content once they're visible.
+    const focusPane = (target: 'agent' | 'files' | 'kanban' | 'web' | 'shell') => {
+      if (target === 'agent') setFocusedPane({ pane: 'agent', shellIndex: 0 });
+      if (target === 'shell') setFocusedPane({ pane: 'shell', shellIndex: 0 });
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('vyb-focus-pane', { detail: { target } }));
+      }, 60);
+    };
+    const shellIsOpen = () => !!activeViewKey && shellOpenSet.has(activeViewKey);
+    const actions: Array<() => void> = [
+      () => { goAgent(); focusPane('agent'); },
+      () => { goFiles(); focusPane('files'); },
+    ];
     const labels: string[] = ['Agent', 'Files'];
-    if (kanbanOn) { actions.push(goKanban); labels.push('Kanban'); }
-    if (webOn) { actions.push(goWeb); labels.push('Web'); }
-    actions.push(toggleShell, toggleGit, openFolder);
+    if (kanbanOn) { actions.push(() => { goKanban(); focusPane('kanban'); }); labels.push('Kanban'); }
+    if (webOn) { actions.push(() => { goWeb(); focusPane('web'); }); labels.push('Web'); }
+    actions.push(
+      () => { const opening = !shellIsOpen(); toggleShell(); focusPane(opening ? 'shell' : 'agent'); },
+      toggleGit,
+      openFolder,
+    );
     labels.push('Terminal', 'Git', 'Folder');
     return { actions, labels };
-  }, [goAgent, goFiles, goKanban, goWeb, toggleShell, toggleGit, openFolder, settings.functionKanbanEnabled, settings.functionWebEnabled]);
+  }, [goAgent, goFiles, goKanban, goWeb, toggleShell, toggleGit, openFolder, settings.functionKanbanEnabled, settings.functionWebEnabled, activeViewKey, shellOpenSet]);
+
+  // Cmd+N pressed while a web page has focus: main forwards it as `nav:N`
+  // (the page swallows the key, so useKeyNav never sees it).
+  const navActionsRef = useRef(navActions);
+  navActionsRef.current = navActions;
+  useEffect(() => window.api.onAppCommand((command) => {
+    const m = /^nav:(\d+)$/.exec(command);
+    if (m) navActionsRef.current.actions[Number(m[1]) - 1]?.();
+  }), []);
 
   // Keyboard profile navigation — only updates visual selection.
   // The auto-init effect (2s debounce) handles terminal initialization.
