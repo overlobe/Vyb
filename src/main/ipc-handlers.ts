@@ -19,6 +19,7 @@ import { listSessions as listAgentSessions, sessionCaps } from './agent-sessions
 import { searchInFilesJs } from './js-search';
 import { TelegramTransport } from './telegram-transport';
 import { ImageApiError, ImageModelOption, ImageProvider, isModelUnavailable, listImageModels, pickReplacement } from './image-models';
+import { readIconBrief, buildIconPrompt, previewIconPrompt, createIconBrief } from './icon-brief';
 
 // Bundled ripgrep (@vscode/ripgrep) — Vyb ships its own `rg` binary so
 // cross-file search works without the user installing anything (the same
@@ -4776,22 +4777,32 @@ export function setupIpcHandlers(window: BrowserWindow): void {
   });
 
   ipcMain.handle(
+    IPC_CHANNELS.ICON_PROMPT_PREVIEW,
+    (_, projectName: string, workingDirectory?: string, iconPrompt?: string) =>
+      previewIconPrompt(projectName, loadSettings().iconPromptPrefix, workingDirectory, iconPrompt),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.ICON_BRIEF_CREATE, (_, workingDirectory: string): string | null =>
+    workingDirectory ? createIconBrief(workingDirectory) : null,
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.GENERATE_ICON,
-    async (_, profileId: string, projectName: string, iconPrompt?: string): Promise<string | null> => {
+    async (_, profileId: string, projectName: string, iconPrompt?: string, workingDirectory?: string): Promise<string | null> => {
       const settings = loadSettings();
-      // The user's own description, when given, says what the icon shows;
-      // the universe (style) prompt still sets how it looks.
-      const subject = typeof iconPrompt === 'string' ? iconPrompt.trim() : '';
-      const prompt = subject
-        ? `Make a project icon for the project "${projectName}". The icon should show: ${subject}. Match the following universe: ${settings.iconPromptPrefix}`
-        : `Make a project icon for the project "${projectName}" that matches the following universe: ${settings.iconPromptPrefix}`;
+      const profile = profiles.find((p) => p.id === profileId);
+      // The editor passes the folder, and the prompt as typed, for profiles
+      // that aren't saved yet. The repo's brief or docs describe the project;
+      // a typed prompt says what the icon shows (see icon-brief.ts).
+      const brief = readIconBrief(workingDirectory || profile?.workingDirectory);
+      const prompt = buildIconPrompt(projectName, settings.iconPromptPrefix, brief, iconPrompt);
 
       // Resolve the reference image, most specific wins:
+      //   0. a `reference` named in the repo's `.vyb/icon.md` brief
       //   1. the containing folder/section's `referenceImage`
       //   2. the profile's workspace `referenceImage`
       //   3. the global `settings.iconReferenceImage`
       let referenceImagePath = settings.iconReferenceImage;
-      const profile = profiles.find((p) => p.id === profileId);
       // Legacy profiles without a workspaceId belong to the first
       // (Default) workspace — same rule as the sidebar's filtering.
       const wsId = profile?.workspaceId || settings.workspaces?.[0]?.id;
@@ -4806,6 +4817,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
           referenceImagePath = folder.referenceImage;
         }
       } catch { /* layout may be empty/missing — keep workspace/global */ }
+      if (brief.reference) referenceImagePath = brief.reference;
 
       // Load reference image if configured
       let refImageBase64: string | null = null;
