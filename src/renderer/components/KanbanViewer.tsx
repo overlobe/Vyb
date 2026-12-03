@@ -58,6 +58,19 @@ export function KanbanViewer({ instanceKey, profileId, cwd, settings, hidden }: 
     };
   }, [instanceKey, profileId, cwd, mode]);
 
+  // Cmd+N to Kanban moves focus into the web board. (The TUI board
+  // focuses itself whenever it's shown.)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    if (hidden) return;
+    const onFocusPane = (e: Event) => {
+      if ((e as CustomEvent<{ target: string }>).detail?.target !== 'kanban') return;
+      iframeRef.current?.focus();
+    };
+    window.addEventListener('vyb-focus-pane', onFocusPane);
+    return () => window.removeEventListener('vyb-focus-pane', onFocusPane);
+  }, [hidden]);
+
   const wrapperStyle: React.CSSProperties = hidden
     ? { display: 'none' }
     : { display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0 };
@@ -88,6 +101,7 @@ export function KanbanViewer({ instanceKey, profileId, cwd, settings, hidden }: 
     return (
       <div className="kanban-viewer" style={wrapperStyle}>
         <iframe
+          ref={iframeRef}
           src={webUrl}
           className="kanban-iframe"
           title="Ordna Kanban"

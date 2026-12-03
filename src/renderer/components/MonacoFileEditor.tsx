@@ -51,6 +51,11 @@ interface Props {
    * into view (e.g. a Find-in-Files result click). The nonce makes
    * repeat requests for the same line distinguishable. */
   gotoLine?: { line: number; nonce: number } | null;
+  /** Soft-wrap long lines. Applied live without remounting. */
+  wordWrap?: boolean;
+  /** Opt+Z inside the editor (VS Code's word-wrap toggle). The host owns
+   * the state so it can persist per file and drive the menu item too. */
+  onToggleWordWrap?: () => void;
 }
 
 /** Payload for the editor status bar (shared by the plain, diff, and
@@ -86,9 +91,15 @@ export interface MonacoFileEditorHandle {
 
 export const MonacoFileEditor = forwardRef<MonacoFileEditorHandle, Props>(function MonacoFileEditor({
   path, initialContent, savedContent, language, fontSize, onChange, onSave, blame, onBlameSelect, onAdjustFontSize, enableConflictLens, onStatusInfo, gotoLine,
+  wordWrap = false, onToggleWordWrap,
 }: Props, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+
+  // Word wrap follows the prop live (Opt+Z, the View menu item).
+  useEffect(() => {
+    editorRef.current?.updateOptions({ wordWrap: wordWrap ? 'on' : 'off' });
+  }, [wordWrap]);
 
   useImperativeHandle(ref, () => ({
     getValue: () => editorRef.current?.getModel()?.getValue() ?? '',
@@ -134,6 +145,10 @@ export const MonacoFileEditor = forwardRef<MonacoFileEditorHandle, Props>(functi
   onSaveRef.current = onSave;
   onAdjustFontSizeRef.current = onAdjustFontSize;
   onStatusInfoRef.current = onStatusInfo;
+  const onToggleWordWrapRef = useRef(onToggleWordWrap);
+  onToggleWordWrapRef.current = onToggleWordWrap;
+  const wordWrapRef = useRef(wordWrap);
+  wordWrapRef.current = wordWrap;
   // Blame decorations live in their own collection so they can be
   // refreshed independently of the editor lifecycle. A line→SHA map
   // resolves clicks on the injected blame column back to a commit.
@@ -181,6 +196,7 @@ export const MonacoFileEditor = forwardRef<MonacoFileEditorHandle, Props>(functi
       bracketPairColorization: { enabled: true },
       guides: { indentation: true },
       wordBasedSuggestions: 'currentDocument',
+      wordWrap: wordWrapRef.current ? 'on' : 'off',
     });
     editorRef.current = editor;
 
@@ -218,6 +234,10 @@ export const MonacoFileEditor = forwardRef<MonacoFileEditorHandle, Props>(functi
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Equal, () => adjustFont(1));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Minus, () => adjustFont(-1));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () => adjustFont(0));
+
+    // Opt+Z toggles word wrap (VS Code's binding). Handled here, not as a
+    // menu accelerator, so Opt+Z still types "Ω" outside the editor.
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.KeyZ, () => onToggleWordWrapRef.current?.());
 
     // Clipboard now comes from the native Edit-menu roles (focus-aware; see
     // main.ts) — Monaco handles the copy/cut/paste DOM events itself.
